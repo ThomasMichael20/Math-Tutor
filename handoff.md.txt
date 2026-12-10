@@ -1,0 +1,58 @@
+# Handoff für OpenCode — Mathe_Tutor
+
+**Stand:** 09.12.2026
+**Zweck:** Vollständige Arbeitsanweisung für OpenCode. Soll ohne Vorwissen aus dem bisherigen Gespräch umsetzbar sein.
+**Sprache:** Alle Ausgaben, Doku-Texte, Fehlermeldungen für den Nutzer und Commit-Texte auf **Deutsch**.
+
+---
+
+## 0. Ausgangslage
+
+- Projektordner: `D:\EigeneDateien\Python\Mathe_Tutor`
+- Plattform: **Windows 11**, PowerShell. Python-Befehl: `python` (nicht `python3`).
+- Bisher nur der Ordner `.claude/` mit Handoff-Daten. **Noch kein Code.**
+- Ziel: Lernprogramm für Schüler zu **ganzrationalen Funktionen**, GUI in **PySide6**, KI-Nachhilfelehrer über **OpenCode**.
+
+## 1. Ziel des Programms
+
+| Tab | Funktion |
+|---|---|
+| **1. Funktionsplotter** | Nutzer gibt Funktionsterm ein (z. B. `2x^3 - x + 4`). Die App zeichnet Graph, **1. Ableitung** und **1. Stammfunktion** (C = 0). Jede Änderung aktualisiert alles sofort. |
+| **2. Übungen** | KI-Lehrer stellt Fragen (Nullstellen, Extrempunkte, Wendepunkte, Ableiten, Integrieren, Symmetrie, Tangenten). Nutzer antwortet. Lehrer bewertet richtig/falsch, begründet, zeigt bei Fehlern den Rechenweg. |
+| **3. Chat** | Freie Diskussion über Matheaufgaben. Lehrer erklärt Rechenwege Schritt für Schritt. |
+
+**Produktionsanforderung:** Der Nutzer startet **nur die App**. Die App startet OpenCode selbstständig im Hintergrund und beendet alle Prozesse beim Schließen in der richtigen Reihenfolge. Keine Zombie-Prozesse.
+
+## 2. Verbindliche Regeln
+
+1. **Erst planen, dann handeln.** Vor dem ersten Edit kurzer Plan mit betroffenen Dateien. Keine Rückfragen während der Umsetzung. Offene Punkte stehen in Abschnitt 10.
+2. **Beste Lösung, keine Schnellvariante.** Keine Minimal-Ansätze als Alternative.
+3. **TDD bei Logik** (`app/math`, `app/tutor/answer_check.py`): zuerst fehlschlagender Test, dann Code. Roten Lauf im Output zeigen.
+4. **Kein „fertig" ohne eigenen Lauf:** `python -m pytest tests/ -q`, `python -m pyflakes app tests main.py`, `python -m py_compile` auf jede geänderte `.py`. Output in die Abschlussmeldung.
+5. **Keine Hedges** in Abschlussmeldungen („sollte", „vermutlich", „wahrscheinlich", „dürfte"). Entweder belegt oder als offen markiert.
+6. **Nicht spekulieren:** Bei Unklarheit nachlesen oder ausführen.
+7. **Keine Versionsnummer ändern**, außer der Nutzer verlangt es ausdrücklich.
+8. **Nicht committen und nicht pushen**, außer der Nutzer schreibt selbst „commit" oder „push".
+9. **Kein Branch.** Arbeit auf dem aktuellen Stand.
+10. **Nichts löschen.** Ersetzte Dateien umbenennen zu `Name-YYYYMMDD-HHMMSS.bak`.
+11. **`requirements.txt` gepinnt.** Neuer Import: vorher `python -c "import modul"` prüfen.
+12. **GUI-Änderungen:** Nach jeder sichtbaren Änderung Beschreibung ausgeben. Der Nutzer prüft am Bildschirm. Keine Screenshots von OpenCode.
+
+## 3. Schritt 0 — OpenCode-Schnittstelle prüfen (Pflicht vor Code)
+
+**Nicht verifiziert, daher prüfen:**
+- Betrieb als lokaler Server (z. B. `opencode serve`) mit HTTP-API?
+- Einmal-Aufruf über CLI (z. B. `opencode run "<Prompt>"`)?
+
+**Aufgabe:**
+1. Offizielle OpenCode-Dokumentation lesen (Server, CLI, SDK). Quellen notieren.
+2. Lokal: `opencode --version` und `opencode --help`. Tatsächliche Befehle und Optionen notieren.
+3. Weg wählen, Präferenz:
+   - **A:** Lokaler Server mit HTTP-API, wenn belegt. Die App startet ihn, prüft Erreichbarkeit, beendet ihn beim Schließen.
+   - **B:** `opencode run` als Unterprozess mit Timeout, wenn kein stabiler Server-Modus existiert.
+4. **Kurzprobe:** ein Aufruf mit „Antworte nur mit: OK". Output zeigen.
+5. Entscheidung mit Begründung und Quellen in `docs/opencode_schnittstelle.md`.
+
+**Abbruch:** Ist keiner der Wege belegbar, stoppen und dem Nutzer den **echten Fehlertext** und die Doku-Lage melden. Nicht raten.
+
+## 4. Architektur
