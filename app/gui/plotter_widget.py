@@ -5,10 +5,11 @@ from __future__ import annotations
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
-from PySide6.QtCore import Slot
+from PySide6.QtCore import Slot, Qt
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QLabel,
-    QCheckBox, QPushButton, QMessageBox,
+    QCheckBox, QPushButton, QMessageBox, QScrollArea, QSlider,
 )
 
 from app.math.polynomial import (
@@ -63,6 +64,16 @@ class PlotterWidget(QWidget):
         self.tangent_x.setEnabled(False)
         self.chk_powers = QCheckBox("Potenzen untereinander (x^1 … x^n)")
 
+        # Zoom-Regler (STRG+Mausrad funktioniert zusaetzlich direkt auf dem Plot)
+        opt_layout.addWidget(QLabel("Zoom:"))
+        self.zoom_slider = QSlider(Qt.Orientation.Horizontal)
+        self.zoom_slider.setRange(50, 300)
+        self.zoom_slider.setValue(100)
+        self.zoom_slider.setFixedWidth(140)
+        self.zoom_label = QLabel("100 %")
+        opt_layout.addWidget(self.zoom_slider)
+        opt_layout.addWidget(self.zoom_label)
+
         for w in (self.chk_func, self.chk_deriv, self.chk_anti,
                   self.chk_roots, self.chk_extrem, self.chk_infl,
                   self.chk_tangent, self.tangent_x, self.chk_powers):
@@ -70,12 +81,20 @@ class PlotterWidget(QWidget):
         opt_layout.addStretch()
         layout.addLayout(opt_layout)
 
-        # Matplotlib-Canvas
+        # Matplotlib-Canvas in ScrollArea (horizontal + vertikal scrollbar bei zu kleiner Form)
         self.fig = Figure(figsize=(8, 6), dpi=100)
         self.canvas = FigureCanvas(self.fig)
         self.ax = self.fig.add_subplot(111)
         self._axes = [self.ax]  # Liste aller Achsen (1 oder n)
-        layout.addWidget(self.canvas)
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(False)  # Canvas behaelt feste Groesse, Scrollbars erscheinen bei Bedarf
+        self.scroll.setWidget(self.canvas)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._zoom = 1.0  # Zoomfaktor (1.0 = 100 %)
+        self._sync_canvas_size()
+        layout.addWidget(self.scroll, 1)
 
         # Info-Label
         self.info_label = QLabel("")
@@ -83,6 +102,33 @@ class PlotterWidget(QWidget):
         layout.addWidget(self.info_label)
 
         self.setLayout(layout)
+
+    def _sync_canvas_size(self):
+        """Canvas-Groesse = Figure-Groesse in Pixeln (Figure traegt bereits den Zoom)."""
+        w_in, h_in = self.fig.get_size_inches()
+        dpi = self.fig.dpi
+        self.canvas.setMinimumSize(int(w_in * dpi), int(h_in * dpi))
+        self.canvas.resize(int(w_in * dpi), int(h_in * dpi))
+
+    def _apply_zoom(self, factor: float):
+        """Zoom um Faktor aendern (geclampt 0.5–3.0), Slider synchronisieren, neu zeichnen."""
+        self._zoom = max(0.5, min(3.0, self._zoom * factor))
+        pct = int(round(self._zoom * 100))
+        self.zoom_slider.blockSignals(True)
+        self.zoom_slider.setValue(pct)
+        self.zoom_slider.blockSignals(False)
+        self.zoom_label.setText(f"{pct} %")
+        self._rebuild_axes()
+        self._redraw()
+
+    def wheelEvent(self, event: QWheelEvent):
+        """STRG+Mausrad auf dem Widget zoomt; normales Mausrad scrollt die ScrollArea (Default)."""
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            delta = event.angleDelta().y()
+            self._apply_zoom(1.15 if delta > 0 else 1 / 1.15)
+            event.accept()
+        else:
+            super().wheelEvent(event)
 
     def _connect_signals(self):
         self.btn_plot.clicked.connect(self._on_plot)
@@ -96,6 +142,15 @@ class PlotterWidget(QWidget):
         self.chk_tangent.toggled.connect(self._on_tangent_toggle)
         self.tangent_x.textChanged.connect(self._redraw)
         self.chk_powers.toggled.connect(self._on_powers_toggle)
+        self.zoom_slider.valueChanged.connect(self._on_zoom_slider)
+
+    @Slot(int)
+    def _on_zoom_slider(self, pct: int):
+        """Slider direkt: absoluter Zoom in Prozent."""
+        self._zoom = max(0.5, min(3.0, pct / 100.0))
+        self.zoom_label.setText(f"{pct} %")
+        self._rebuild_axes()
+        self._redraw()
 
     @Slot(bool)
     def _on_powers_toggle(self, checked: bool):
@@ -133,14 +188,22 @@ class PlotterWidget(QWidget):
             if n < 1:
                 n = 1
             # sharey: gemeinsame durchgaengige Y-Achse, eigene X-Achse pro Panel
-            self.fig.set_size_inches(8, max(2.2 * n, 6))
+            # Jedes Panel quadratisch: Basis 8in breit -> Hoehe 8in * n; Zoom skaliert beides
+            z = getattr(self, "_zoom", 1.0)
+            self.fig.set_size_inches(8 * z, 8 * n * z)
             self._axes = self.fig.subplots(n, 1, sharex=False, sharey=True)
+            for ax in self._axes:
+                ax.set_box_aspect(1)  # Panel-Rahmen quadratisch (unabhaengig vom Datenbereich)
             if n == 1:
                 self._axes = [self._axes]
             self.ax = self._axes[0]
         else:
+            z = getattr(self, "_zoom", 1.0)
+            self.fig.set_size_inches(8 * z, 6 * z)
             self.ax = self.fig.add_subplot(111)
             self._axes = [self.ax]
+        # Canvas an die Figure-Groesse koppeln, damit die ScrollArea scrollen kann
+        self._sync_canvas_size()
         self.canvas.draw()
 
     def _redraw(self):
@@ -163,6 +226,7 @@ class PlotterWidget(QWidget):
         for i, ax in enumerate(self._axes):
             k = n - i  # Exponent: oben n, unten 1
             ax.clear()
+            ax.set_box_aspect(1)  # quadratisch bleiben nach clear()
             ys = xs ** k
             ax.plot(xs, ys, linewidth=2, color='#FFB800' if k == n else '#4FC3F7')
             ax.axhline(0, color='white', linewidth=0.5, alpha=0.6)
@@ -170,12 +234,19 @@ class PlotterWidget(QWidget):
             ax.grid(True, alpha=0.3)
             ax.set_title(f"y = x^{k}", fontsize=10)
             ax.set_xlabel('x')
+            # Gleicher Achsenbereich in allen Panels (damit y vergleichbar bleibt)
+            ax.set_xlim(-5.5, 5.5)
+            ymax = 5.0 ** max(n, 1)
+            ax.set_ylim(-ymax * 1.05, ymax * 1.05)
             if i == 0:
                 ax.set_ylabel('y (gemeinsam)')
         # Gemeinsame Y-Achse: nur linkes Label sichtbar (sharey erledigt das)
         self.fig.suptitle(f"Potenzen von f(x) = {to_string(self._poly)} (Grad {n}) — x^{n} oben bis x^1 unten",
                           fontsize=11)
-        self.fig.tight_layout(rect=(0, 0, 1, 0.96))
+        try:
+            self.fig.tight_layout(rect=(0, 0, 1, 0.96))
+        except Exception:
+            pass  # tight_layout kann bei box_aspect scheitern — Layout ohne Anpassung ist ok
         self.canvas.draw()
 
     def _redraw_normal(self):

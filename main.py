@@ -22,7 +22,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Mathe-Tutor — Analysis • Geometrie • Stochastik (NRW)")
         self.resize(1200, 800)
-        self.setMinimumSize(900, 600)
+        self.setMinimumSize(800, 600)
 
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)

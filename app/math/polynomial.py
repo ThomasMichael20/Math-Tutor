@@ -58,8 +58,12 @@ def roots(poly: sp.Poly) -> List[float]:
     """Reelle Nullstellen (jede nur einmal, auch bei mehrfachen). Konstantes Polynom -> []."""
     if poly.degree() == 0:
         return []
-    sols = sp.nroots(poly.as_expr())
-    real = sorted(float(sol.evalf()) for sol in sols if abs(sp.im(sol)) < 1e-10)
+    try:
+        sols = sp.nroots(poly.as_expr())
+    except Exception:
+        # nroots konvergiert nicht fuer jedes Polynom -> exakter Fallback
+        sols = list(sp.roots(poly.as_expr(), x).keys())
+    real = sorted(float(sp.re(sol.evalf())) for sol in sols if abs(sp.im(sol.evalf())) < 1e-10)
     # Mehrfache Nullstellen zusammenfassen
     out: List[float] = []
     for v in real:

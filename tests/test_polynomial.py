@@ -17,6 +17,16 @@ def test_parse_and_evaluate():
     assert evaluate(p, -1) == pytest.approx(3.0)
 
 
+def test_roots_degree5_no_convergence_fallback():
+    """x^5 + x: sp.nroots wirft NoConvergence -> roots() muss trotzdem exakt antworten."""
+    p = parse_term("x^5 + x")
+    r = roots(p)
+    assert r == pytest.approx([0.0], abs=1e-8)
+    # Wendepunkte von x^5 + x (2. Abl. = 20x^3) ebenfalls ohne Absturz
+    ip = inflection_points(p)
+    assert ip == pytest.approx([(0.0, 0.0)], abs=1e-6)
+
+
 def test_parse_invalid():
     with pytest.raises(Exception):
         parse_term("2x +* 3")

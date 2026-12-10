@@ -84,3 +84,31 @@ def test_new_function_in_powers_mode_rebuilds():
     assert len(w._axes) == 4
     assert w._axes[0].get_title() == "y = x^4"
     assert w._axes[-1].get_title() == "y = x^1"
+
+
+def test_powers_mode_panels_are_square():
+    """Jedes Panel im Potenzen-Modus muss quadratisch sein (box_aspect == 1)."""
+    w = _make_plotter()
+    w.chk_powers.setChecked(True)
+    for ax in w._axes:
+        assert ax.get_box_aspect() == 1.0
+
+
+def test_powers_mode_figure_height_scales_with_n():
+    """Figure-Hoehe = 8in * n, damit jedes Panel quadratisch bleibt."""
+    w = _make_plotter()  # Grad 3
+    w.chk_powers.setChecked(True)
+    h3 = w.fig.get_size_inches()[1]
+    assert abs(h3 - 8 * 3) < 0.01
+    w.input_edit.setText("x^5 + x")
+    w._on_plot()
+    h5 = w.fig.get_size_inches()[1]
+    assert abs(h5 - 8 * 5) < 0.01
+
+
+def test_canvas_in_scrollarea():
+    """Der Canvas sitzt in einer ScrollArea mit Scrollbars bei Bedarf (horizontal+vertikal)."""
+    from PySide6.QtWidgets import QScrollArea
+    w = _make_plotter()
+    assert isinstance(w.scroll, QScrollArea)
+    assert w.scroll.widget() is w.canvas

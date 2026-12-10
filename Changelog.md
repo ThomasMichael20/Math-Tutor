@@ -1,5 +1,26 @@
 # Changelog
 
+## 10.12.2026 (Zoom + minimale Fenstergroesse 800x600)
+
+- `main.py`: minimale Fenstergroesse jetzt **800×600**.
+- `app/gui/plotter_widget.py`: **Zoom-Regler** (Slider 50–300 %) in der Optionszeile plus
+  **STRG+Mausrad** direkt auf dem Plot. Der Zoom skaliert die Figure selbst (scharfe Neuzeichnung),
+  nie eine Stauchung — Panels bleiben durch `box_aspect(1)` immer quadratisch (gemessen: 1444×1444 px
+  bei 200 %), bei zu kleinem Fenster erscheinen rechts/unten Scrollbalken.
+- Tests: 77 (pytest) — inkl. 6 neuer fuer Zoom (Slider, STRG+Mausrad, Clamping, Quadratik) und 800×600.
+
+## 10.12.2026 (Potenzen-Modus: quadratische Panels + ScrollArea + Bugfix)
+
+- `app/gui/plotter_widget.py`: Plotter-Canvas sitzt in einer **QScrollArea** mit horizontaler und
+  vertikaler Scrollbar (erscheinen, sobald das Fenster zu klein ist). Im Potenzen-Modus ist jedes
+  Panel **echt quadratisch** (`set_box_aspect(1)`, z. B. 676×676 px), die Figure-Höhe skaliert mit
+  dem Grad (8 in × n), Canvas-Mindestgröße wird synchron gesetzt.
+- `app/math/polynomial.py`: **Bugfix** — `roots()` nutzte `sp.nroots`, das für manche Polynome
+  (z. B. `x^5 + x`) `NoConvergence` wirft und `_on_plot` komplett blockierte. Fallback auf exaktes
+  `sp.roots` eingebaut.
+- Tests: 71 (pytest) — inkl. Tests für quadratische Panels, Figure-Höhe = 8in × n, ScrollArea und
+  den nroots-Fallback.
+
 ## 10.12.2026 (Potenzen-Modus Plotter)
 
 - `app/gui/plotter_widget.py`: neue Checkbox **„Potenzen untereinander (x^1 … x^n)“**. Wenn aktiv,
