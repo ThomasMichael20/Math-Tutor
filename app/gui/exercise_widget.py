@@ -7,23 +7,34 @@ Zweispalten-Layout:
 
 from __future__ import annotations
 
-from PySide6.QtCore import QThread, Signal, Slot, Qt
-from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QComboBox, QTextEdit,
-    QTreeWidget, QTreeWidgetItem, QSplitter, QProgressBar,
-    QFrame,
-)
+from PySide6.QtCore import Qt, QThread, Signal, Slot
 from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QProgressBar,
+    QPushButton,
+    QSplitter,
+    QTextEdit,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
-from app.tutor.exercise_db import get_db, DBExercise
-from app.tutor.tutor import get_tutor, Feedback
-from app.tutor.exercise import Exercise
 from app.gui.style import make_primary
+from app.state_store import get_state
+from app.tutor.exercise import Exercise
+from app.tutor.exercise_db import DBExercise, get_db
+from app.tutor.tutor import Feedback, get_tutor
 
 
 class _Worker(QThread):
     """Führt OpenCode-Aufruf im Hintergrund aus (UI bleibt responsiv)."""
+
     done = Signal(Feedback)
     error = Signal(str)
 
@@ -103,7 +114,9 @@ class ExerciseCard(QFrame):
         # Funktion (falls vorhanden)
         self.lbl_funktion = QLabel()
         self.lbl_funktion.setFont(QFont("Consolas", 12))
-        self.lbl_funktion.setStyleSheet("color: #FFB800; background: #1E1E2E; padding: 8px; border-radius: 6px;")
+        self.lbl_funktion.setStyleSheet(
+            "color: #FFB800; background: #1E1E2E; padding: 8px; border-radius: 6px;"
+        )
         self.lbl_funktion.setTextFormat(Qt.TextFormat.RichText)
         layout.addWidget(self.lbl_funktion)
 
@@ -111,7 +124,9 @@ class ExerciseCard(QFrame):
         ans_layout = QHBoxLayout()
         ans_layout.setSpacing(10)
         self.txt_answer = QLineEdit()
-        self.txt_answer.setPlaceholderText("Deine Antwort (z. B. (-2|0), (0|0), (2|0) oder 3x^2 - 2x)")
+        self.txt_answer.setPlaceholderText(
+            "Deine Antwort (z. B. (-2|0), (0|0), (2|0) oder 3x^2 - 2x)"
+        )
         self.txt_answer.setMinimumHeight(44)
         self.txt_answer.setFont(QFont("Segoe UI", 13))
         self.txt_answer.returnPressed.connect(self._on_submit_clicked)
@@ -180,7 +195,9 @@ class ExerciseCard(QFrame):
         self.lbl_solution = QLabel()
         self.lbl_solution.setWordWrap(True)
         self.lbl_solution.setFont(QFont("Consolas", 11))
-        self.lbl_solution.setStyleSheet("color: #A0A0B0; background: #1E1E2E; padding: 12px; border-radius: 6px; border: 1px solid #3A3A4A;")
+        self.lbl_solution.setStyleSheet(
+            "color: #A0A0B0; background: #1E1E2E; padding: 12px; border-radius: 6px; border: 1px solid #3A3A4A;"
+        )
         self.lbl_solution.setVisible(False)
         layout.addWidget(self.lbl_solution)
 
@@ -203,7 +220,11 @@ class ExerciseCard(QFrame):
 
         # Schwierigkeit Badge
         diff = db_ex.schwierigkeit
-        colors = {"leicht": ("#27AE60", "white"), "mittel": ("#F39C12", "#1E1E2E"), "schwer": ("#C0392B", "white")}
+        colors = {
+            "leicht": ("#27AE60", "white"),
+            "mittel": ("#F39C12", "#1E1E2E"),
+            "schwer": ("#C0392B", "white"),
+        }
         bg, fg = colors.get(diff, ("#3A3A4A", "#E8E8E8"))
         self.lbl_difficulty.setText(f"  {diff.capitalize()}  ")
         self.lbl_difficulty.setStyleSheet(f"""
@@ -241,7 +262,7 @@ class ExerciseCard(QFrame):
 
         # Funktion
         if db_ex.funktion.strip():
-            self.lbl_funktion.setText(f'<b>f(x) =</b> {db_ex.funktion}')
+            self.lbl_funktion.setText(f"<b>f(x) =</b> {db_ex.funktion}")
             self.lbl_funktion.setVisible(True)
         else:
             self.lbl_funktion.setVisible(False)
@@ -284,11 +305,13 @@ class ExerciseCard(QFrame):
         color = "#27AE60" if fb.correct else "#E74C3C"
         self.txt_feedback.setHtml(
             f'<span style="color: {color}; font-weight: 600;">{prefix}</span>'
-            f'{fb.message.replace(chr(10), "<br>")}'
+            f"{fb.message.replace(chr(10), '<br>')}"
         )
 
     def set_error(self, msg: str):
-        self.txt_feedback.setHtml(f'<span style="color: #E74C3C;">⚠️ Fehler: {msg}</span>')
+        self.txt_feedback.setHtml(
+            f'<span style="color: #E74C3C;">⚠️ Fehler: {msg}</span>'
+        )
 
     def set_loading(self, loading: bool):
         self.btn_submit.setEnabled(not loading)
@@ -306,6 +329,10 @@ class ExerciseCard(QFrame):
 
 class TopicTree(QTreeWidget):
     """Baum: Inhaltsfeld -> Thema -> Aufgaben."""
+
+    # Eigene Datenrolle: Basis-Text ohne Count, damit der Filter die
+    # sichtbare/gesamte Anzahl neu rendern kann (z. B. "(0/5)" statt "(5)").
+    ROLE_BASE = Qt.ItemDataRole.UserRole + 1
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -354,23 +381,79 @@ class TopicTree(QTreeWidget):
     def _build_tree(self):
         self.clear()
         for infeld in self._db.inhaltsfelder():
-            infeld_item = QTreeWidgetItem([f"{infeld['name']} ({infeld['count']})"])
-            infeld_item.setData(0, Qt.ItemDataRole.UserRole, ("inhaltsfeld", infeld['id']))
+            infeld_item = QTreeWidgetItem([infeld["name"]])
+            infeld_item.setData(0, self.ROLE_BASE, infeld["name"])
+            infeld_item.setData(
+                0, Qt.ItemDataRole.UserRole, ("inhaltsfeld", infeld["id"])
+            )
             infeld_item.setExpanded(True)
             self.addTopLevelItem(infeld_item)
 
-            for thema in self._db.themen_fuer_inhaltsfeld(infeld['id']):
-                thema_item = QTreeWidgetItem([f"{thema['name']} ({thema['count']})"])
-                thema_item.setData(0, Qt.ItemDataRole.UserRole, ("thema", thema['id']))
+            for thema in self._db.themen_fuer_inhaltsfeld(infeld["id"]):
+                thema_item = QTreeWidgetItem([thema["name"]])
+                thema_item.setData(0, self.ROLE_BASE, thema["name"])
+                thema_item.setData(0, Qt.ItemDataRole.UserRole, ("thema", thema["id"]))
                 thema_item.setExpanded(True)
                 infeld_item.addChild(thema_item)
 
                 # Aufgaben als Kinder (optional, hier nur bei Klick laden)
-                for ex in self._db.by_thema(thema['id']):
+                for ex in self._db.by_thema(thema["id"]):
                     ex_item = QTreeWidgetItem([f"• {ex.thema}"])
-                    ex_item.setData(0, Qt.ItemDataRole.UserRole, ("aufgabe", ex.aufgabe_id))
-                    ex_item.setToolTip(0, f"{ex.schwierigkeit} • {', '.join(ex.stufen)}")
+                    ex_item.setData(
+                        0, Qt.ItemDataRole.UserRole, ("aufgabe", ex.aufgabe_id)
+                    )
+                    ex_item.setToolTip(
+                        0, f"{ex.schwierigkeit} • {', '.join(ex.stufen)}"
+                    )
                     thema_item.addChild(ex_item)
+        self._update_counts()
+
+    def _count_visible(self, item) -> tuple[int, int]:
+        """(sichtbare, gesamte) Aufgaben unterhalb eines Items."""
+        visible = total = 0
+        for i in range(item.childCount()):
+            child = item.child(i)
+            data = child.data(0, Qt.ItemDataRole.UserRole)
+            if data and data[0] == "aufgabe":
+                total += 1
+                if not child.isHidden():
+                    visible += 1
+            else:
+                v, t = self._count_visible(child)
+                visible += v
+                total += t
+        return visible, total
+
+    def _update_counts(self):
+        """Schreibt die Anzahl in die Labels: ungefiltert (N), gefiltert (sichtbar/N)."""
+        # Combos existieren beim ersten _build_tree() noch nicht -> Default "ungefiltert"
+        diff = (
+            self.cmb_difficulty.currentText()
+            if hasattr(self, "cmb_difficulty")
+            else "Alle"
+        )
+        stufe = (
+            self.cmb_stufe.currentText()
+            if hasattr(self, "cmb_stufe")
+            else "Alle Stufen"
+        )
+        filtered = diff != "Alle" or stufe != "Alle Stufen"
+
+        def recurse(item):
+            for i in range(item.childCount()):
+                recurse(item.child(i))
+            data = item.data(0, Qt.ItemDataRole.UserRole)
+            if not data or data[0] == "aufgabe":
+                return
+            base = item.data(0, self.ROLE_BASE) or item.text(0)
+            visible, total = self._count_visible(item)
+            if filtered:
+                item.setText(0, f"{base} ({visible}/{total})")
+            else:
+                item.setText(0, f"{base} ({total})")
+
+        for i in range(self.topLevelItemCount()):
+            recurse(self.topLevelItem(i))
 
     def _apply_filter(self):
         diff = self.cmb_difficulty.currentText()
@@ -407,6 +490,7 @@ class TopicTree(QTreeWidget):
 
         for i in range(self.topLevelItemCount()):
             recurse(self.topLevelItem(i))
+        self._update_counts()
 
     def get_selected_exercise(self) -> DBExercise | None:
         items = self.selectedItems()
@@ -464,7 +548,9 @@ class ExerciseWidget(QWidget):
 
         # Filter-Leiste
         filter_frame = QFrame()
-        filter_frame.setStyleSheet("background: #252535; border: 1px solid #3A3A4A; border-radius: 8px;")
+        filter_frame.setStyleSheet(
+            "background: #252535; border: 1px solid #3A3A4A; border-radius: 8px;"
+        )
         fl = QVBoxLayout(filter_frame)
         fl.setContentsMargins(12, 10, 12, 10)
         fl.setSpacing(8)
@@ -502,10 +588,71 @@ class ExerciseWidget(QWidget):
 
         # Baum-Selektion
         self.tree.itemSelectionChanged.connect(self._on_tree_selection)
+        # Filter-Persistenz
+        self.tree.cmb_difficulty.currentTextChanged.connect(
+            lambda _=None: self._save_exercise_state()
+        )
+        self.tree.cmb_stufe.currentTextChanged.connect(
+            lambda _=None: self._save_exercise_state()
+        )
 
     def _load_progress(self):
-        # Fortschritt könnte aus Settings geladen werden (später)
+        """Lädt Fortschritt (gelöste IDs), Filter und zuletzt gewählte Aufgabe."""
+        st = get_state().load()["exercise"]
+        self._solved_ids = set(st.get("solved", []))
+        diff = st.get("filter_diff", "Alle")
+        stufe = st.get("filter_stufe", "Alle Stufen")
+        idx_d = self.tree.cmb_difficulty.findText(diff)
+        if idx_d >= 0:
+            self.tree.cmb_difficulty.setCurrentIndex(idx_d)
+        idx_s = self.tree.cmb_stufe.findText(stufe)
+        if idx_s >= 0:
+            self.tree.cmb_stufe.setCurrentIndex(idx_s)
+        self.tree._apply_filter()
         self._update_stats()
+        # zuletzt gewählte Aufgabe wieder selektieren
+        cur = st.get("current_id")
+        if cur:
+            ex = self._db.get(cur)
+            if ex:
+                self._select_exercise_in_tree(cur)
+                self._current_db_ex = ex
+                self.card.set_exercise(ex)
+                self.card.update_progress(len(self._solved_ids), len(self._db.all()))
+
+    def _select_exercise_in_tree(self, aufgabe_id: str):
+        """Selektiert die Aufgabe mit dieser ID im Baum (erweitert Eltern)."""
+
+        def recurse(item):
+            data = item.data(0, Qt.ItemDataRole.UserRole)
+            if data and data[0] == "aufgabe" and data[1] == aufgabe_id:
+                self.tree.setCurrentItem(item)
+                parent = item.parent()
+                while parent:
+                    parent.setExpanded(True)
+                    parent = parent.parent()
+                return True
+            for i in range(item.childCount()):
+                if recurse(item.child(i)):
+                    return True
+            return False
+
+        for i in range(self.tree.topLevelItemCount()):
+            if recurse(self.tree.topLevelItem(i)):
+                break
+
+    def _save_exercise_state(self):
+        get_state().update(
+            "exercise",
+            {
+                "current_id": self._current_db_ex.aufgabe_id
+                if self._current_db_ex
+                else None,
+                "solved": sorted(self._solved_ids),
+                "filter_diff": self.tree.cmb_difficulty.currentText(),
+                "filter_stufe": self.tree.cmb_stufe.currentText(),
+            },
+        )
 
     def _update_stats(self):
         total = len(self._db.all())
@@ -520,6 +667,7 @@ class ExerciseWidget(QWidget):
             self._current_db_ex = ex
             self.card.set_exercise(ex)
             self.card.update_progress(len(self._solved_ids), len(self._db.all()))
+            self._save_exercise_state()
 
     def _on_submit(self, db_ex: DBExercise, answer: str):
         self.card.set_loading(True)
@@ -553,30 +701,7 @@ class ExerciseWidget(QWidget):
                     next_ex = ex
                     break
         if next_ex:
-            # Im Baum selektieren (Item finden)
-            self._select_exercise_in_tree(next_ex)
-
-    def _select_exercise_in_tree(self, ex: DBExercise):
-        # Finde das Item im Baum und selektiere es
-        def find_item(item):
-            if item.data(0, Qt.ItemDataRole.UserRole) == ("aufgabe", ex.aufgabe_id):
-                return item
-            for i in range(item.childCount()):
-                found = find_item(item.child(i))
-                if found:
-                    return found
-            return None
-
-        for i in range(self.tree.topLevelItemCount()):
-            item = find_item(self.tree.topLevelItem(i))
-            if item:
-                self.tree.setCurrentItem(item)
-                # Eltern expandieren
-                parent = item.parent()
-                while parent:
-                    parent.setExpanded(True)
-                    parent = parent.parent()
-                break
+            self._select_exercise_in_tree(next_ex.aufgabe_id)
 
     @Slot(Feedback)
     def _on_feedback(self, fb: Feedback):
@@ -585,6 +710,7 @@ class ExerciseWidget(QWidget):
         if fb.correct and self._current_db_ex:
             self._solved_ids.add(self._current_db_ex.aufgabe_id)
             self._update_stats()
+            self._save_exercise_state()
 
     @Slot(str)
     def _on_error(self, msg: str):

@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.tutor.answer_check import answers_match
-from app.tutor.exercise import Exercise, generate_exercises, build_feedback_prompt
-from app.tutor.opencode_client import ask, OpencodeError
+from app.tutor.exercise import Exercise, build_feedback_prompt, generate_exercises
+from app.tutor.opencode_client import OpenCodeError, ask
 
 
 @dataclass(frozen=True)
@@ -34,14 +34,14 @@ class Tutor:
         if correct:
             prompt = build_feedback_prompt(exercise, user_answer, correct=True)
             try:
-                msg = ask(prompt)
-            except OpencodeError:
+                msg = ask(prompt)[0]
+            except OpenCodeError:
                 msg = "Richtig! (KI-Feedback nicht verfügbar)"
         else:
             prompt = build_feedback_prompt(exercise, user_answer, correct=False)
             try:
-                msg = ask(prompt)
-            except OpencodeError:
+                msg = ask(prompt)[0]
+            except OpenCodeError:
                 msg = f"Falsch. Richtige Antwort: {exercise.expected}\nRechenweg: {exercise.loesungsweg}"
         return Feedback(correct=correct, message=msg)
 

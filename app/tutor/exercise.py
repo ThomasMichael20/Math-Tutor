@@ -1,7 +1,8 @@
-"""Übungsaufgaben zum Thema ganzrationale Funktionen.
+"""Übungslogik: Aufgabentypen für ganzrationale Funktionen.
 
-Jede Aufgabe hat: Thema, Funktion, Frage, erwartete Antwort (für answer_check),
-Rechenweg (für das KI-Feedback bei Fehlern).
+Jeder Typ liefert ein Exercise mit Frage, Musterlösung (expected) und Rechenweg
+(loesungsweg). Die erwartete Antwort wird mit app.tutor.answer_check.answers_match
+geprüft. Wird von app/tutor/tutor.py und app/gui/exercise_widget.py genutzt.
 """
 
 from __future__ import annotations
@@ -9,8 +10,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.math.polynomial import (
-    parse_term, to_string, derivative, antiderivative, roots,
-    critical_points, inflection_points, symmetry, tangent_line,
+    antiderivative,
+    critical_points,
+    derivative,
+    inflection_points,
+    parse_term,
+    roots,
+    symmetry,
+    tangent_line,
+    to_string,
 )
 
 
@@ -23,120 +31,115 @@ class Exercise:
     loesungsweg: str
 
 
-def _fmt_points(points) -> str:
-    return ", ".join(f"({x:.6g}|{y:.6g})" for x, y in points)
+def _fmt_num(v: float) -> str:
+    return f"{v:.6g}"
+
+
+def _fmt_points(pts: list[tuple[float, ...]]) -> str:
+    return ", ".join("(" + "|".join(_fmt_num(v) for v in p) + ")" for p in pts)
 
 
 def generate_exercises() -> list[Exercise]:
-    """Eine Aufgabe pro Aufgabentyp, alles aus einer Beispielfunktion abgeleitet."""
-    term = "2x^3 - 3x^2"  # f(x) = 2x^3 - 3x^2
-    p = parse_term(term)
-    d = derivative(p)
-    a = antiderivative(d)
+    """Die 7 festen Aufgabentypen auf f(x) = x^3 - 3x (durchgerechnet)."""
+    fx = "x^3 - 3x"
+    p = parse_term(fx)
+    exs: list[Exercise] = []
+
     r = roots(p)
-    cp = critical_points(p)
-    ip = inflection_points(p)
-    sym = symmetry(p)
-    m, b = tangent_line(p, 2.0)
-
-    sym_text = {"even": "gerade", "odd": "ungerade", "none": "keine"}[sym]
-
-    return [
+    exs.append(
         Exercise(
             thema="nullstellen",
-            funktion=term,
-            frage=f"Bestimme die Nullstellen von f(x) = {to_string(p)}. "
-                  "Antwort als Punktliste, z. B. (-1|0), (2|0).",
-            expected=_fmt_points([(x, 0.0) for x in r]),
-            loesungsweg=f"f(x) = {to_string(p)} = 0 setzen. "
-                        f"x^2(2x - 3) = 0 -> x = 0 (doppelte Nullstelle, zählt einmal) "
-                        f"und x = 3/2. "
-                        f"Nullstellen: {_fmt_points([(x, 0.0) for x in r])}.",
-        ),
+            funktion=fx,
+            frage=f"Bestimme die Nullstellen von f(x) = {fx}. Antworte als kommagetrennte Liste, z. B. '-1, 2'.",
+            expected=", ".join(_fmt_num(v) for v in r),
+            loesungsweg="f(x) = x^3 - 3x = x(x^2 - 3) = 0 -> x = 0 oder x^2 = 3 -> x = ±sqrt(3) ≈ ±1,732.",
+        )
+    )
+
+    exs.append(
         Exercise(
             thema="ableiten",
-            funktion=term,
-            frage=f"Bilde die 1. Ableitung von f(x) = {to_string(p)}. "
-                  "Antwort als Term in x, z. B. 3x^2 - 2x.",
-            expected=to_string(d),
-            loesungsweg=f"f'(x) = {to_string(d)} (Potenzregel gliedweise: "
-                        "(2x^3)' = 6x^2, (-3x^2)' = -6x).",
-        ),
+            funktion=fx,
+            frage=f"Bilde die 1. Ableitung von f(x) = {fx}. Antworte mit dem Term, z. B. '6x^2 - 1'.",
+            expected=to_string(derivative(p)),
+            loesungsweg="f'(x) = 3x^2 - 3 (Potenzregel: x^3 -> 3x^2, -3x -> -3).",
+        )
+    )
+
+    exs.append(
         Exercise(
             thema="integrieren",
-            funktion=to_string(d),
-            frage=f"Bestimme eine Stammfunktion von f(x) = {to_string(d)} "
-                  "(C = 0). Antwort als Term in x.",
-            expected=to_string(a),
-            loesungsweg=f"F(x) = {to_string(a)} mit F'(x) = {to_string(d)} "
-                        "(Exponent erhöhen, durch neuen Exponenten teilen).",
-        ),
+            funktion=fx,
+            frage=f"Bilde die 1. Stammfunktion (C=0) von f(x) = {fx}. Antworte mit dem Term.",
+            expected=to_string(antiderivative(p)),
+            loesungsweg="F(x) = x^4/4 - 3x^2/2 + C, mit C=0: F(x) = x^4/4 - 3x^2/2.",
+        )
+    )
+
+    sym = symmetry(p)
+    sym_text = {"even": "gerade", "odd": "ungerade", "none": "keine"}[sym]
+    exs.append(
         Exercise(
             thema="symmetrie",
-            funktion=term,
-            frage=f"Untersuche f(x) = {to_string(p)} auf Symmetrie. "
-                  "Antworte mit 'gerade', 'ungerade' oder 'keine'.",
+            funktion=fx,
+            frage=f"Welche Symmetrie hat f(x) = {fx}? Antworte mit 'gerade', 'ungerade' oder 'keine'.",
             expected=sym_text,
-            loesungsweg=f"f(-x) = {to_string(parse_term(term.replace('x', '(-x)')))}. "
-                        f"Weder f(-x) = f(x) noch f(-x) = -f(x) -> keine Symmetrie.",
-        ),
+            loesungsweg="f(-x) = -x^3 + 3x = -(x^3 - 3x) = -f(x) -> punktsymmetrisch zum Ursprung (ungerade).",
+        )
+    )
+
+    cp = critical_points(p)
+    exs.append(
         Exercise(
             thema="extrempunkte",
-            funktion=term,
-            frage=f"Bestimme die Extrempunkte von f(x) = {to_string(p)}. "
-                  "Antwort als Punktliste, z. B. (0|0), (1|-2).",
+            funktion=fx,
+            frage=f"Bestimme die Extrempunkte von f(x) = {fx}. Antworte als Punktliste, z. B. '(-1|2), (1|-2)'.",
             expected=_fmt_points([(x, y) for x, y, _ in cp]),
-            loesungsweg=f"f'(x) = {to_string(d)} = 0 -> x = 0 oder x = 1. "
-                        f"Vorzeichenwechsel prüfen -> Extrempunkte: "
-                        f"{', '.join(f'{art} ({x:.6g}|{y:.6g})' for x, y, art in cp)}.",
-        ),
+            loesungsweg="f'(x) = 3x^2 - 3 = 0 -> x = ±1. f''(x) = 6x: f''(-1) = -6 < 0 -> Hochpunkt (-1|2); f''(1) = 6 > 0 -> Tiefpunkt (1|-2).",
+        )
+    )
+
+    ip = inflection_points(p)
+    exs.append(
         Exercise(
             thema="wendepunkte",
-            funktion=term,
-            frage=f"Bestimme die Wendepunkte von f(x) = {to_string(p)}. "
-                  "Antwort als Punktliste, z. B. (0,5|1).",
+            funktion=fx,
+            frage=f"Bestimme die Wendepunkte von f(x) = {fx}. Antworte als Punktliste, z. B. '(0|1)'.",
             expected=_fmt_points(ip),
-            loesungsweg=f"f''(x) = {to_string(derivative(d))} = 0 -> x = 1/2. "
-                        f"Vorzeichenwechsel -> Wendepunkt {_fmt_points(ip)}.",
-        ),
+            loesungsweg="f''(x) = 6x = 0 -> x = 0. Vorzeichenwechsel von f'' bei 0 -> Wendepunkt (0|0), Krümmung wechselt.",
+        )
+    )
+
+    m, b = tangent_line(p, 1.0)
+    m_s, b_s = _fmt_num(m), _fmt_num(b)
+    b_sign = " + " if not b_s.startswith("-") else " - "
+    b_abs = b_s.lstrip("-")
+    expected_tangent = f"y = {m_s}x{b_sign}{b_abs}"
+    exs.append(
         Exercise(
             thema="tangente",
-            funktion=term,
-            frage=f"Bestimme die Tangente an f(x) = {to_string(p)} an der Stelle x = 2. "
-                  "Antwort als Geradengleichung, z. B. y = 4x - 4.",
-            expected=f"y = {m:.6g}x + {b:.6g}".replace("+ -", "- "),
-            loesungsweg=f"m = f'(2) = {m:.6g}, y0 = f(2) = 4. "
-                        f"b = y0 - m*2 = {b:.6g}. "
-                        f"Tangente: y = {m:.6g}x + {b:.6g}.",
-        ),
-    ]
+            funktion=fx,
+            frage=f"Bestimme die Tangente an f(x) = {fx} an der Stelle x = 1. Antworte als 'y = mx + b', z. B. 'y = 4x - 4'.",
+            expected=expected_tangent,
+            loesungsweg="m = f'(1) = 3*1^2 - 3 = 0. Berührpunkt: f(1) = -2. t(x) = 0*(x-1) - 2 = -2 -> y = -2 (waagerechte Tangente im Tiefpunkt).",
+        )
+    )
 
-
-_SYSTEM = (
-    "ROLLE: Du bist ein freundlicher Mathe-Nachhilfelehrer für Schüler (Sekundarstufe). "
-    "Antworte ausschließlich auf Deutsch, direkt und ermutigend. "
-    "REGELN: Antworte NUR auf die unten stehende konkrete Aufgabe. Stelle keine "
-    "Rückfragen, begrüße nicht, liste keine Themen auf, wiederhole die Aufgabe nicht. "
-    "Beginne sofort mit der Antwort."
-)
+    return exs
 
 
 def build_feedback_prompt(exercise: Exercise, user_answer: str, correct: bool) -> str:
-    """Prompt für den KI-Lehrer: Bewertung + Begründung + Rechenweg bei Fehlern."""
-    if correct:
-        return (
-            f"{_SYSTEM}\n\n"
-            f"AUFGABE ({exercise.thema}): {exercise.frage}\n"
-            f"ANTWORT DES SCHÜLERS: {user_answer}\n"
-            f"BEWERTUNG: RICHTIG.\n\n"
-            "Bestätige kurz (maximal 3 Sätze), warum die Antwort stimmt."
-        )
+    """Prompt für den KI-Lehrer: Bewertung + Erklärung des Rechenwegs."""
+    verdict = "RICHTIG" if correct else "FALSCH"
     return (
-        f"{_SYSTEM}\n\n"
-        f"AUFGABE ({exercise.thema}): {exercise.frage}\n"
-        f"ANTWORT DES SCHÜLERS: {user_answer}\n"
-        f"BEWERTUNG: FALSCH.\n"
-        f"KORREKTE LÖSUNG MIT RECHENWEG: {exercise.loesungsweg}\n\n"
-        "Erkläre zuerst kurz, was falsch war, dann den vollständigen Rechenweg "
-        "Schritt für Schritt. Sei ermutigend, nicht belehrend."
+        f"Du bist ein freundlicher Mathe-Nachhilfelehrer (deutsch, junge Erwachsene 18-25, "
+        f"Schritt-fuer-Schritt-Erklaerungen mit konkretem Rechenbeispiel).\n\n"
+        f"Aufgabe: {exercise.frage}\n"
+        f"Funktion: f(x) = {exercise.funktion}\n"
+        f"Antwort des Schülers: {user_answer}\n"
+        f"Musterlösung: {exercise.expected}\n"
+        f"Bewertung: {verdict}\n\n"
+        f"Gib kurzes Feedback (1-2 Sätze). Bei FALSCH erkläre zusätzlich den vollständigen "
+        f"Rechenweg Schritt für Schritt mit eingesetzten Zahlen.\n"
+        f"Rechenweg (Referenz): {exercise.loesungsweg}"
     )

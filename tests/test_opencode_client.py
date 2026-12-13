@@ -1,57 +1,74 @@
-"""TDD-Tests für app/tutor/opencode_client.py (JSON-Stream-Parsing, ohne echten CLI-Aufruf)."""
+"""Tests für app/tutor/opencode_client.py — ohne echten opencode-Aufruf (subprocess wird gemockt)."""
+
+from unittest import mock
 
 import pytest
 
-from app.tutor.opencode_client import extract_text_from_stream, build_command
+from app.tutor.opencode_client import OpenCodeError, ask
+
+_FAKE_JSON = (
+    '{"type":"step_start","sessionID":"s1","part":{}}\n'
+    '{"type":"text","sessionID":"s1","part":{"type":"text","text":"Hallo "}}\n'
+    '{"type":"text","sessionID":"s1","part":{"type":"text","text":"Schueler!"}}\n'
+    '{"type":"step_finish","sessionID":"s1","part":{}}\n'
+)
 
 
-def test_extract_text_simple():
-    stream = '{"type":"text","text":"Hallo"}\n{"type":"text","text":" Welt"}\n'
-    assert extract_text_from_stream(stream) == "Hallo Welt"
+def _run_mock(stdout=_FAKE_JSON, rc=0, stderr=""):
+    return mock.Mock(returncode=rc, stdout=stdout, stderr=stderr)
 
 
-def test_extract_text_nested_part_text():
-    # opencode v2.3.2: Text verschachtelt in part.text
-    stream = '{"type":"text","part":{"type":"text","text":"OK"}}\n'
-    assert extract_text_from_stream(stream) == "OK"
+def test_ask_returns_text_and_session():
+    with mock.patch(
+        "app.tutor.opencode_client.subprocess.run", return_value=_run_mock()
+    ) as m:
+        answer, sid = ask("Frage?", session_id="s1")
+    assert answer == "Hallo \nSchueler!"
+    assert sid == "s1"
+    # Prompt ist base64-kodiert im PowerShell-Kommando enthalten
+    cmd = m.call_args[0][0]
+    assert cmd[0] == "powershell"
+    assert "--session s1" in cmd[-1]
 
 
-def test_extract_text_ignores_other_events():
-    stream = (
-        '{"type":"step_start","part":{}}\n'
-        '{"type":"text","text":"42"}\n'
-        '{"type":"step_finish","part":{}}\n'
-    )
-    assert extract_text_from_stream(stream) == "42"
+def test_ask_generates_session_id():
+    with mock.patch(
+        "app.tutor.opencode_client.subprocess.run", return_value=_run_mock()
+    ):
+        _, sid = ask("Frage?")
+    assert sid.startswith("ses_")
 
 
-def test_extract_text_empty():
-    assert extract_text_from_stream("") == ""
-    assert extract_text_from_stream("keine json zeile\n") == ""
+def test_ask_nonzero_rc_raises():
+    with mock.patch(
+        "app.tutor.opencode_client.subprocess.run",
+        return_value=_run_mock(rc=1, stderr="kaputt"),
+    ), pytest.raises(OpenCodeError):
+        ask("Frage?", session_id="s1")
 
 
-def test_extract_text_error_event_raises():
-    stream = '{"type":"error","error":{"message":"kaputt"}}\n'
-    with pytest.raises(RuntimeError, match="kaputt"):
-        extract_text_from_stream(stream)
-
-
-def test_build_command_contains_flags():
-    cmd = build_command("Antworte nur mit: OK")  # Prompt geht per stdin, nicht als Arg
-    assert cmd[0].startswith("opencode")  # opencode oder opencode.cmd (Windows)
-    assert "run" in cmd
-    assert "--auto" in cmd
-    assert "--format" in cmd
-    assert "json" in cmd
-    assert "Antworte nur mit: OK" not in cmd
-
-
-def test_ask_timeout_raises_opencode_error():
-    """Timeout muss sauber als OpencodeError gemeldet werden (nicht roher TimeoutExpired)."""
+def test_ask_timeout_raises():
     import subprocess
-    from unittest.mock import patch
-    from app.tutor.opencode_client import ask, OpencodeError
-    with patch("app.tutor.opencode_client.subprocess.run",
-               side_effect=subprocess.TimeoutExpired(cmd=["opencode"], timeout=1)):
-        with pytest.raises(OpencodeError, match="Timeout"):
-            ask("test", timeout=1)
+
+    with mock.patch(
+        "app.tutor.opencode_client.subprocess.run",
+        side_effect=subprocess.TimeoutExpired(cmd="opencode", timeout=1),
+    ), pytest.raises(OpenCodeError):
+        ask("Frage?", session_id="s1", timeout=1)
+
+
+def test_ask_empty_output_raises():
+    with mock.patch(
+        "app.tutor.opencode_client.subprocess.run",
+        return_value=_run_mock(stdout='{"type":"step_start"}\n'),
+    ), pytest.raises(OpenCodeError):
+        ask("Frage?", session_id="s1")
+
+
+def test_ask_stdout_none_raises_opencodeerror():
+    """REGEL 30: proc.stdout=None (text=True mit kaputter Pipe) darf nicht
+    AttributeError werfen, sondern OpenCodeError — sonst 'NoneType ... splitlines'."""
+    with mock.patch(
+        "app.tutor.opencode_client.subprocess.run", return_value=_run_mock(stdout=None)
+    ), pytest.raises(OpenCodeError, match="keine Text-Antwort"):
+        ask("Frage?", session_id="s1")

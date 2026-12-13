@@ -1,62 +1,52 @@
-"""TDD-Tests für app/tutor/exercise.py (Aufgabengenerator + Feedback-Prompt)."""
+"""Tests für app/tutor/exercise.py (7 feste Aufgabentypen + Feedback-Prompt)."""
 
-from app.tutor.exercise import generate_exercises, build_feedback_prompt
 from app.tutor.answer_check import answers_match
-from app.math.polynomial import parse_term
+from app.tutor.exercise import build_feedback_prompt, generate_exercises
 
 
-THEMES = {"nullstellen", "ableiten", "integrieren", "symmetrie",
-          "extrempunkte", "wendepunkte", "tangente"}
-
-
-def test_every_theme_covered():
+def test_seven_exercise_types():
     exs = generate_exercises()
-    assert {e.thema for e in exs} == THEMES
+    assert len(exs) == 7
+    themen = {e.thema for e in exs}
+    assert themen == {
+        "nullstellen",
+        "ableiten",
+        "integrieren",
+        "symmetrie",
+        "extrempunkte",
+        "wendepunkte",
+        "tangente",
+    }
 
 
-def test_exercises_have_complete_fields():
-    for e in generate_exercises():
-        assert e.frage.strip(), e.thema
-        assert e.expected.strip(), e.thema
-        assert e.loesungsweg.strip(), e.thema
-        assert e.funktion.strip(), e.thema
-
-
-def test_expected_answers_match_themselves():
-    # Die Musterlösung muss die eigene Prüfung bestehen (Konsistenz mit answer_check).
-    for e in generate_exercises():
-        assert answers_match(e.expected, e.expected), e.thema
-
-
-def test_expected_answers_are_correct():
-    exs = {e.thema: e for e in generate_exercises()}
-    assert answers_match(exs["nullstellen"].expected, "(0|0), (1,5|0)")
-    # Beispielfunktion: f(x) = 2x^3 - 3x^2
-    assert answers_match(exs["ableiten"].expected, "6x^2 - 6x")
-    assert answers_match(exs["integrieren"].expected, "2x^3 - 3x^2")
-    assert answers_match(exs["symmetrie"].expected, "keine")
-    assert answers_match(exs["extrempunkte"].expected, "(0|0), (1|-1)")
-    assert answers_match(exs["wendepunkte"].expected, "(0,5|-0,5)")
-    assert answers_match(exs["tangente"].expected, "y = 12x - 20")
+def test_each_expected_matches_itself_and_known_variant():
+    by_thema = {e.thema: e for e in generate_exercises()}
+    assert answers_match(by_thema["nullstellen"].expected, "-1.73205, 0, 1.73205")
+    assert answers_match(by_thema["ableiten"].expected, "3x^2 - 3")
+    assert answers_match(by_thema["integrieren"].expected, "x^4/4 - 3x^2/2")
+    assert answers_match(by_thema["symmetrie"].expected, "ungerade")
+    assert answers_match(by_thema["extrempunkte"].expected, "(-1|2), (1|-2)")
+    assert answers_match(
+        by_thema["extrempunkte"].expected, "(1|-2), (-1|2)"
+    )  # Reihenfolge egal
+    assert answers_match(by_thema["wendepunkte"].expected, "(0|0)")
+    assert answers_match(by_thema["tangente"].expected, "y = 0x - 2")
+    assert answers_match(by_thema["tangente"].expected, "y = -2")
 
 
 def test_wrong_answers_do_not_match():
-    exs = {e.thema: e for e in generate_exercises()}
-    assert not answers_match("5", exs["nullstellen"].expected)
-    assert not answers_match("x^2", exs["ableiten"].expected)
-    assert not answers_match("falsch", exs["symmetrie"].expected)
+    by_thema = {e.thema: e for e in generate_exercises()}
+    assert not answers_match("falsch", by_thema["ableiten"].expected)
+    assert not answers_match("(1|3)", by_thema["extrempunkte"].expected)
 
 
-def test_feedback_prompt_contains_context():
+def test_build_feedback_prompt_contains_context():
     e = generate_exercises()[0]
-    p_correct = build_feedback_prompt(e, e.expected, correct=True)
-    p_wrong = build_feedback_prompt(e, "falsch", correct=False)
-    assert e.frage in p_correct
-    assert e.loesungsweg in p_wrong
-    assert "falsch" in p_wrong.lower() or "Falsch" in p_wrong
-
-
-def test_exercise_function_is_parseable():
-    for e in generate_exercises():
-        poly = parse_term(e.funktion)  # darf nicht werfen
-        assert poly.degree() >= 1
+    p = build_feedback_prompt(e, "meine Antwort", correct=False)
+    assert "FALSCH" in p
+    assert e.frage in p
+    assert e.expected in p
+    assert e.loesungsweg in p
+    assert "meine Antwort" in p
+    p_ok = build_feedback_prompt(e, "x", correct=True)
+    assert "RICHTIG" in p_ok

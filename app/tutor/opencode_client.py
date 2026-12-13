@@ -1,41 +1,88 @@
-"""OpenCode-Client: KI-Nachhilfelehrer über `opencode run` als Unterprozess.
+"""OpenCode-Client: ruft `opencode run` als Unterprozess auf (Weg B, siehe docs/opencode_schnittstelle.md).
 
-Weg B (siehe docs/opencode_schnittstelle.md): `opencode run --auto --format json`
-liefert einen JSON-Event-Stream auf stdout; Text-Events tragen den Antworttext.
+Warum Unterprozess und nicht HTTP-Server: `opencode` ist hier als PowerShell-Shim
+(C:\\Users\\<user>\\AppData\\Roaming\\npm\\opencode.ps1) installiert; CreateProcess kann
+.ps1 nicht direkt starten (lokal verifiziert: FileNotFoundError). Der Aufruf läuft
+daher über `powershell -NoProfile -Command`, der Prompt wird Base64-kodiert übergeben
+(keine Probleme mit Umlauten/Quotes in der Shell).
+
+JSON-Output: `opencode run --auto --format json` liefert einen Event-Stream
+(zeilenweise JSON). Wir sammeln alle `text`-Events einer Antwort und geben sie
+als einen String zurück. Session wird über `--session <id>` fortgeführt, damit
+Chat-Verlauf erhalten bleibt.
 """
 
 from __future__ import annotations
 
+import base64
 import json
-import os
+import logging
 import subprocess
-import sys
-from typing import List
+import uuid
 
-_TIMEOUT_SECONDS = 240  # erstes Modell-Laden kann ~2 Min dauern
+logger = logging.getLogger(__name__)
 
-
-class OpencodeError(RuntimeError):
-    """Fehler beim OpenCode-Aufruf (Timeout, CLI-Fehler, leere Antwort)."""
+DEFAULT_TIMEOUT = 120  # Sekunden pro Aufruf
 
 
-def build_command(prompt: str) -> List[str]:
-    """CLI-Befehl für einen einmaligen OpenCode-Aufruf (Windows: opencode.cmd).
+class OpenCodeError(Exception):
+    """Fehler beim OpenCode-Aufruf (nicht erreichbar, Timeout, kaputter Output)."""
 
-    Der Prompt wird per stdin übergeben (kein @-Datei-Support in v2.3.2,
-    Argumentlänge auf Windows begrenzt).
+
+def _encode_prompt(prompt: str) -> str:
+    return base64.b64encode(prompt.encode("utf-8")).decode("ascii")
+
+
+def ask(
+    prompt: str, session_id: str | None = None, timeout: int = DEFAULT_TIMEOUT
+) -> tuple[str, str]:
+    """Sendet `prompt` an OpenCode und gibt (antwort_text, session_id) zurück.
+
+    Bei neuem Chat (session_id=None) wird eine frische Session-ID erzeugt.
     """
-    return ["opencode.cmd" if sys.platform == "win32" else "opencode",
-            "run", "--auto", "--format", "json"]
+    if session_id is None:
+        # OpenCode erwartet Session-IDs mit Praefix "ses_"
+        session_id = "ses_" + uuid.uuid4().hex[:24]
 
+    b64 = _encode_prompt(prompt)
+    ps_cmd = (
+        "$p=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('"
+        + b64
+        + "')); "
+        "opencode run --auto --format json --session " + session_id + " $p"
+    )
+    cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd]
 
-def extract_text_from_stream(stream: str) -> str:
-    """Extrahiert den Antworttext aus dem JSON-Event-Stream.
+    logger.debug(
+        "opencode-Aufruf, Session %s, Prompt-Laenge %d", session_id, len(prompt)
+    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as e:
+        logger.error("OpenCode-Timeout nach %ds (Session %s)", timeout, session_id)
+        raise OpenCodeError(
+            f"OpenCode antwortet nicht innerhalb von {timeout} s."
+        ) from e
+    except FileNotFoundError as e:
+        logger.error("opencode/powershell nicht gefunden")
+        raise OpenCodeError("OpenCode ist nicht installiert oder nicht im PATH.") from e
 
-    Raises OpencodeError bei einem error-Event.
-    """
-    parts: List[str] = []
-    for line in stream.splitlines():
+    stdout = proc.stdout or ""
+    stderr = proc.stderr or ""
+
+    if proc.returncode != 0:
+        logger.error("opencode rc=%s stderr=%s", proc.returncode, stderr[:500])
+        # PowerShell schreibt Fehler oft als ErrorRecord auf stderr; komplett loggen
+        err_detail = stderr.strip()[:500] or stdout.strip()[-500:]
+        raise OpenCodeError(f"OpenCode-Fehler (Exit {proc.returncode}): {err_detail}")
+
+    texts: list[str] = []
+    for line in stdout.splitlines():
         line = line.strip()
         if not line.startswith("{"):
             continue
@@ -43,45 +90,15 @@ def extract_text_from_stream(stream: str) -> str:
             event = json.loads(line)
         except json.JSONDecodeError:
             continue
-        etype = event.get("type")
-        if etype == "text":
-            # Text liegt entweder direkt im Event oder verschachtelt in part.text
-            text = event.get("text") or event.get("part", {}).get("text", "")
-            if text:
-                parts.append(text)
-        elif etype == "error":
-            msg = event.get("error", {})
-            if isinstance(msg, dict):
-                msg = msg.get("message", str(msg))
-            raise OpencodeError(f"OpenCode-Fehler: {msg}")
-    return "".join(parts).strip()
+        if event.get("type") == "text":
+            part = event.get("part", {})
+            t = part.get("text")
+            if t:
+                texts.append(t)
 
-
-def ask(prompt: str, timeout: int = _TIMEOUT_SECONDS) -> str:
-    """Fragt OpenCode einmalig und gibt den Antworttext zurück.
-
-    Raises OpencodeError bei Timeout, Fehler-Exit oder leerer Antwort.
-    """
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
-    try:
-        proc = subprocess.run(
-            build_command(prompt),
-            input=prompt,
-            capture_output=True,
-            timeout=timeout,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-        )
-    except subprocess.TimeoutExpired as e:
-        raise OpencodeError(
-            f"OpenCode-CLI Timeout nach {timeout}s (erstes Modell-Laden kann lange dauern)"
-        ) from e
-    if proc.returncode != 0:
-        raise OpencodeError(
-            f"OpenCode-CLI Exit {proc.returncode}: {proc.stderr.strip()[:500]}"
-        )
-    answer = extract_text_from_stream(proc.stdout)
+    answer = "\n".join(texts).strip()
     if not answer:
-        raise OpencodeError("OpenCode lieferte keine Text-Antwort.")
-    return answer
+        logger.error("Kein Text-Event im Output. Roh-Output: %s", stdout[:500])
+        raise OpenCodeError("OpenCode lieferte keine Text-Antwort (leerer Output).")
+    logger.debug("OpenCode-Antwort (%d Zeichen): %s", len(answer), answer[:200])
+    return answer, session_id
